@@ -1,4 +1,5 @@
 #include "Renderer.hpp"
+#include "Localization.hpp"
 #include "MathUtils.hpp"
 
 #include <algorithm>
@@ -9,6 +10,98 @@
 #include <vector>
 
 namespace {
+
+const char* kPostFragShader = R"(
+uniform sampler2D u_tex;
+uniform vec2 u_texel;
+uniform float u_fever;
+uniform float u_time;
+
+void main() {
+    vec2 uv = gl_TexCoord[0].xy;
+
+    // Subtle chromatic aberration during Fever Mode
+    float ca = u_fever * 0.0022;
+    vec3 base;
+    base.r = texture2D(u_tex, uv + vec2(ca, 0.0)).r;
+    base.g = texture2D(u_tex, uv).g;
+    base.b = texture2D(u_tex, uv - vec2(ca, 0.0)).b;
+
+    // 8-tap bright-pass optical bloom
+    vec3 bloom = vec3(0.0);
+    vec2 offs[8];
+    offs[0] = vec2( 2.5,  0.0); offs[1] = vec2(-2.5,  0.0);
+    offs[2] = vec2( 0.0,  2.5); offs[3] = vec2( 0.0, -2.5);
+    offs[4] = vec2( 2.0,  2.0); offs[5] = vec2(-2.0,  2.0);
+    offs[6] = vec2( 2.0, -2.0); offs[7] = vec2(-2.0, -2.0);
+
+    for (int i = 0; i < 8; ++i) {
+        vec3 s = texture2D(u_tex, uv + offs[i] * u_texel * 2.2).rgb;
+        float lum = dot(s, vec3(0.299, 0.587, 0.114));
+        bloom += s * smoothstep(0.42, 0.95, lum);
+    }
+    bloom *= (0.048 + u_fever * 0.025);
+
+    vec3 col = base + bloom;
+
+    // Cinematic subtle radial vignette
+    vec2 d = uv - vec2(0.5);
+    float vig = 1.0 - dot(d, d) * (0.42 - u_fever * 0.08);
+    col *= clamp(vig, 0.72, 1.04);
+
+    gl_FragColor = vec4(col, 1.0);
+}
+)";
+
+struct UpgradeMeta {
+    const char* titleTr;
+    const char* titleEn;
+    const char* descTr;
+    const char* descEn;
+    sf::Color color;
+};
+
+UpgradeMeta upgradeMeta(UpgradeId id) {
+    switch (id) {
+        case UpgradeId::SwiftArrow:
+            return {"HIZLI YAY", "SWIFT BOW", "Ok ve kalp çekme hızı +%28 artar.", "Arrow & reel speed +28%.", sf::Color(255, 215, 85)};
+        case UpgradeId::MagneticTether:
+            return {"MIKNATIS İPİ", "MAGNETIC TETHER", "Kanca alanı genişler; fırlatılan kalp eşine yönelir!", "Wider hook + gentle soulmate homing on launch!", sf::Color(195, 125, 255)};
+        case UpgradeId::LoveNova:
+            return {"AŞK PATLAMASI", "LOVE NOVA", "Her eşleşme yakındaki buzları kırar & minyonları sersemletir!", "Every match shatters nearby ice & stuns minions!", sf::Color(255, 92, 155)};
+        case UpgradeId::FlashWings:
+            return {"YILDIRIM KANAT", "FLASH WINGS", "Dash bekleme süresi -%28, hareket hızı +%14!", "Dash cooldown -28% & move speed +14%!", sf::Color(85, 235, 255)};
+        case UpgradeId::RicochetMaster:
+            return {"SEKTİRME USTASI", "RICOCHET MASTER", "Sektirme bonusu 2x, Boss Aşk Işını hasarı +%30!", "2x bounce bonus & +30% Boss Love Beam damage!", sf::Color(255, 150, 75)};
+        case UpgradeId::FeverHeart:
+            return {"AŞK ATEŞİ KALBİ", "FEVER HEART", "Aşk Ateşi x3 komboda başlar ve +3 sn uzun sürer!", "Love Fever triggers at x3 Combo & lasts +3s!", sf::Color(255, 230, 90)};
+        case UpgradeId::ChronoCrystal:
+            return {"ZAMAN KRİSTALİ", "CHRONO CRYSTAL", "Her bölüme +10 sn, her eşleşmeye ekstra +1.5 sn!", "+10s chapter timer & +1.5s extra per match!", sf::Color(115, 248, 195)};
+        default:
+            return {"MELEK KALKANI", "ANGEL SHIELD", "+1 Maksimum Can kazan ve tüm canını yenile!", "+1 Max HP and full heal immediately!", sf::Color(110, 255, 165)};
+    }
+}
+
+struct SkinColors {
+    sf::Color wingFill, wingEdge, bodyEdge, sash, hair, halo, bow;
+};
+
+SkinColors skinPalette(int skinIdx) {
+    switch (skinIdx) {
+        case 1: // Lunar Silver & Cyan
+            return {sf::Color(225, 248, 255, 240), sf::Color(115, 220, 255, 215), sf::Color(52, 210, 255),
+                    sf::Color(42, 178, 255), sf::Color(175, 232, 255), sf::Color(115, 242, 255, 245), sf::Color(115, 232, 255)};
+        case 2: // Solar Flame
+            return {sf::Color(255, 235, 195, 245), sf::Color(255, 130, 55, 225), sf::Color(255, 95, 45),
+                    sf::Color(255, 72, 42), sf::Color(255, 175, 48), sf::Color(255, 220, 75, 250), sf::Color(255, 135, 55)};
+        case 3: // Shadow Hunter Violet
+            return {sf::Color(232, 200, 255, 240), sf::Color(195, 75, 255, 220), sf::Color(215, 82, 255),
+                    sf::Color(165, 45, 235), sf::Color(235, 155, 255), sf::Color(245, 125, 255, 245), sf::Color(220, 95, 255)};
+        default: // Classic Gold & Rose
+            return {sf::Color(255, 250, 255, 238), sf::Color(235, 200, 240, 195), sf::Color(255, 130, 168),
+                    sf::Color(255, 92, 136), sf::Color(255, 206, 84), sf::Color(255, 228, 110, 240), sf::Color(255, 206, 86)};
+    }
+}
 
 void drawThickLine(sf::RenderTarget& target,
                    sf::Vector2f a,
@@ -141,6 +234,55 @@ bool Renderer::loadFont() {
     return false;
 }
 
+void Renderer::initPostProcess(unsigned int width, unsigned int height) {
+    m_postReady = false;
+    if (!sf::Shader::isAvailable()) return;
+    if (!m_worldTex.resize({width, height})) return;
+    m_worldTex.setSmooth(true);
+    if (m_postShader.loadFromMemory(kPostFragShader, sf::Shader::Type::Fragment)) {
+        m_postReady = true;
+    }
+}
+
+void Renderer::drawHeartSymbol(sf::RenderTarget& target, int colorIndex, sf::Vector2f pos, float size) {
+    sf::Color symCol(255, 255, 255, 165);
+    float r = size * 0.30f;
+    switch (colorIndex % 7) {
+        case 0: { // Ring
+            sf::CircleShape c(r, 18); c.setOrigin({r, r}); c.setPosition(pos);
+            c.setFillColor(sf::Color::Transparent); c.setOutlineColor(symCol); c.setOutlineThickness(2.0f);
+            target.draw(c); break;
+        }
+        case 1: { // Diamond
+            sf::CircleShape d(r * 1.15f, 4); d.setOrigin({r * 1.15f, r * 1.15f}); d.setPosition(pos);
+            d.setFillColor(symCol); target.draw(d); break;
+        }
+        case 2: { // Star
+            drawStar(target, pos, r * 1.25f, r * 0.55f, symCol); break;
+        }
+        case 3: { // Plus
+            sf::RectangleShape h({r * 2.1f, r * 0.65f}); h.setOrigin(h.getSize() * 0.5f); h.setPosition(pos); h.setFillColor(symCol);
+            sf::RectangleShape v({r * 0.65f, r * 2.1f}); v.setOrigin(v.getSize() * 0.5f); v.setPosition(pos); v.setFillColor(symCol);
+            target.draw(h); target.draw(v); break;
+        }
+        case 4: { // Triangle
+            sf::CircleShape t(r * 1.2f, 3); t.setOrigin({r * 1.2f, r * 1.2f}); t.setPosition(pos + sf::Vector2f{0.0f, r * 0.15f});
+            t.setFillColor(symCol); target.draw(t); break;
+        }
+        case 5: { // Square
+            sf::RectangleShape sq({r * 1.55f, r * 1.55f}); sq.setOrigin(sq.getSize() * 0.5f); sq.setPosition(pos);
+            sq.setFillColor(symCol); target.draw(sq); break;
+        }
+        default: { // Twin Dots
+            for (float dx : {-r * 0.65f, r * 0.65f}) {
+                sf::CircleShape d(r * 0.45f, 12); d.setOrigin({r * 0.45f, r * 0.45f}); d.setPosition(pos + sf::Vector2f{dx, 0.0f});
+                d.setFillColor(symCol); target.draw(d);
+            }
+            break;
+        }
+    }
+}
+
 void Renderer::draw(sf::RenderWindow& window, const RenderScene& scene) {
     window.clear(sf::Color(14, 6, 24));
 
@@ -152,28 +294,91 @@ void Renderer::draw(sf::RenderWindow& window, const RenderScene& scene) {
 
     const int themeLevel = (scene.state == GameState::Title || !scene.currentLevel) ? 1 : scene.currentLevel->levelNumber;
     const math::RealmTheme theme = math::realmThemeForLevel(themeLevel);
+    const bool useShader = m_postReady && (!scene.save || scene.save->settings.bloomShader);
 
-    drawBackground(window, logicalSize, scene, theme);
+    if (useShader) {
+        m_worldTex.clear(sf::Color(14, 6, 24));
+        sf::View texView(sf::FloatRect({0.0f, 0.0f}, {static_cast<float>(logicalSize.x), static_cast<float>(logicalSize.y)}));
+        m_worldTex.setView(texView);
+        drawWorld(m_worldTex, logicalSize, scene, theme);
+        m_worldTex.display();
 
-    sf::View worldView = baseView;
+        window.setView(baseView);
+        sf::Sprite screenSprite(m_worldTex.getTexture());
+        m_postShader.setUniform("u_tex", sf::Shader::CurrentTexture);
+        m_postShader.setUniform("u_texel", sf::Glsl::Vec2(1.0f / static_cast<float>(logicalSize.x),
+                                                          1.0f / static_cast<float>(logicalSize.y)));
+        m_postShader.setUniform("u_fever", scene.feverRatio);
+        m_postShader.setUniform("u_time", scene.elapsedTime);
+        window.draw(screenSprite, &m_postShader);
+    } else {
+        window.setView(baseView);
+        drawWorld(window, logicalSize, scene, theme);
+        window.setView(baseView);
+    }
+
+    if (scene.lightningFlash > 0.01f) {
+        sf::RectangleShape flash({static_cast<float>(logicalSize.x), static_cast<float>(logicalSize.y)});
+        flash.setFillColor(sf::Color(205, 232, 255, static_cast<std::uint8_t>(scene.lightningFlash * 72.0f)));
+        window.draw(flash, sf::RenderStates(sf::BlendAdd));
+    }
+
+    if (scene.duelMode && (scene.state == GameState::DuelPlaying || scene.state == GameState::Paused || scene.state == GameState::DuelResult)) {
+        drawDuelHud(window, logicalSize, scene);
+    } else if (scene.state == GameState::Playing || scene.state == GameState::Paused ||
+               scene.state == GameState::LevelClear || scene.state == GameState::StoryIntro ||
+               scene.state == GameState::GameOver || scene.state == GameState::UpgradePick) {
+        drawHud(window, logicalSize, scene);
+    }
+
+    if (scene.boss && scene.boss->active &&
+        (scene.state == GameState::Playing || scene.state == GameState::Paused)) {
+        drawBossHpBar(window, logicalSize, *scene.boss);
+    }
+
+    if (scene.state == GameState::Title)             drawTitleOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::StoryIntro)   drawStoryIntroOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::UpgradePick)  drawUpgradePickOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::Settings)     drawSettingsOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::Achievements) drawAchievementsOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::LevelClear)   drawLevelClearOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::GameOver)     drawGameOverOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::DuelResult)   drawDuelResultOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::Victory)      drawVictoryOverlay(window, logicalSize, scene);
+    else if (scene.state == GameState::Paused)       drawPauseOverlay(window, logicalSize, scene);
+
+    drawAchievementToasts(window, logicalSize, scene);
+
+    if (scene.state == GameState::Playing || scene.state == GameState::DuelPlaying) drawCrosshair(window, scene);
+
+    window.display();
+}
+
+void Renderer::drawWorld(sf::RenderTarget& target, sf::Vector2u logicalSize,
+                         const RenderScene& scene, const math::RealmTheme& theme) {
+    sf::View origView = target.getView();
+    drawBackground(target, logicalSize, scene, theme);
+
+    sf::View worldView = origView;
     worldView.move(scene.shakeOffset);
-    window.setView(worldView);
+    target.setView(worldView);
 
-    drawArenaFrame(window, scene.arenaBounds, scene.elapsedTime, theme, scene.feverRatio);
+    drawArenaFrame(target, scene.arenaBounds, scene.elapsedTime, theme, scene.feverRatio);
 
-    if (scene.vortices)        drawVortices(window, *scene.vortices, scene.elapsedTime);
-    if (scene.portals)         drawPortals(window, *scene.portals, scene.elapsedTime);
-    if (scene.staticObstacles) drawStaticObstacles(window, *scene.staticObstacles, theme);
-    if (scene.movingObstacles) drawMovingObstacles(window, *scene.movingObstacles, scene.elapsedTime);
-    if (scene.lasers)          drawLasers(window, *scene.lasers, scene.elapsedTime);
-    if (scene.bumpers)         drawBumpers(window, *scene.bumpers, scene.elapsedTime);
-    if (scene.shockwaves)      drawShockwaves(window, *scene.shockwaves);
+    if (scene.vortices)        drawVortices(target, *scene.vortices, scene.elapsedTime);
+    if (scene.portals)         drawPortals(target, *scene.portals, scene.elapsedTime);
+    if (scene.powerUps)        drawPowerUps(target, *scene.powerUps, scene.elapsedTime);
+    if (scene.staticObstacles) drawStaticObstacles(target, *scene.staticObstacles, theme);
+    if (scene.movingObstacles) drawMovingObstacles(target, *scene.movingObstacles, scene.elapsedTime);
+    if (scene.lasers)          drawLasers(target, *scene.lasers, scene.elapsedTime);
+    if (scene.bumpers)         drawBumpers(target, *scene.bumpers, scene.elapsedTime);
+    if (scene.shockwaves)      drawShockwaves(target, *scene.shockwaves);
 
     if ((scene.state == GameState::Playing || scene.state == GameState::DuelPlaying) && scene.cupid && scene.arrow) {
-        drawAimPreviewFor(window, *scene.cupid, *scene.arrow, scene);
+        drawAimPreviewFor(target, *scene.cupid, *scene.arrow, scene);
     }
     if (scene.state == GameState::DuelPlaying && scene.cupid2 && scene.arrow2) {
-        drawAimPreviewFor(window, *scene.cupid2, *scene.arrow2, scene);
+        drawAimPreviewFor(target, *scene.cupid2, *scene.arrow2, scene);
     }
 
     int heldColor1 = -1; bool heldWild1 = false;
@@ -186,106 +391,87 @@ void Renderer::draw(sf::RenderWindow& window, const RenderScene& scene) {
         }
     }
 
+    const bool cbSym = (!scene.save || scene.save->settings.colorblindSymbols);
     if (scene.hearts) {
         for (const auto& h : *scene.hearts) {
             if (!h.alive || h.state == HeartState::Held) continue;
             bool match1 = (heldColor1 != -1 || heldWild1) && !h.frozen && (heldWild1 || h.wildcard || h.colorIndex == heldColor1);
             bool match2 = (heldColor2 != -1 || heldWild2) && !h.frozen && (heldWild2 || h.wildcard || h.colorIndex == heldColor2);
-            drawHeart(window, h, match1 || match2, scene.elapsedTime);
+            drawHeart(target, h, match1 || match2, cbSym, scene.elapsedTime);
 
-            // Crisp cyan lock-on diamond for Player 2's smart aim-assist!
             if (scene.state == GameState::DuelPlaying && scene.cupid2 && h.id == scene.cupid2->lockTargetHeartId) {
                 float r = h.radius + 14.0f + 3.0f * std::sin(scene.elapsedTime * 10.0f);
                 sf::CircleShape lock(r, 4);
-                lock.setOrigin({r, r});
-                lock.setPosition(h.pos);
+                lock.setOrigin({r, r}); lock.setPosition(h.pos);
                 lock.setRotation(sf::degrees(scene.elapsedTime * 75.0f));
                 lock.setFillColor(sf::Color::Transparent);
                 lock.setOutlineColor(sf::Color(85, 245, 255, 225));
                 lock.setOutlineThickness(2.4f);
-                window.draw(lock, sf::RenderStates(sf::BlendAdd));
+                target.draw(lock, sf::RenderStates(sf::BlendAdd));
             }
         }
     }
 
-    if (scene.minions) drawMinions(window, *scene.minions, scene.elapsedTime);
-    if (scene.boss && scene.boss->active) drawBoss(window, *scene.boss, scene.elapsedTime);
+    if (scene.minions) drawMinions(target, *scene.minions, scene.elapsedTime);
+    if (scene.boss && scene.boss->active) drawBoss(target, *scene.boss, scene.elapsedTime);
 
-    drawProjectilesAndBeams(window, scene);
+    drawProjectilesAndBeams(target, scene);
 
-    if (scene.cupid && scene.arrow && scene.state != GameState::Title) {
-        drawArrowAndTether(window, *scene.cupid, *scene.arrow, scene.elapsedTime);
-    }
-    if (scene.cupid2 && scene.arrow2 && scene.state == GameState::DuelPlaying) {
-        drawArrowAndTether(window, *scene.cupid2, *scene.arrow2, scene.elapsedTime);
-    }
+    if (scene.cupid && scene.arrow && scene.state != GameState::Title) drawArrowAndTether(target, *scene.cupid, *scene.arrow, scene.elapsedTime);
+    if (scene.cupid2 && scene.arrow2 && scene.state == GameState::DuelPlaying) drawArrowAndTether(target, *scene.cupid2, *scene.arrow2, scene.elapsedTime);
 
     bool fever1 = scene.duelMode && scene.duelStats ? ((*scene.duelStats)[0].feverTimer > 0.0f) : (scene.feverRatio > 0.0f);
     bool fever2 = scene.duelMode && scene.duelStats ? ((*scene.duelStats)[1].feverTimer > 0.0f) : false;
 
-    if (scene.dashGhosts) {
-        drawDashGhosts(window, *scene.dashGhosts, fever1, fever2);
-    }
+    if (scene.dashGhosts) drawDashGhosts(target, *scene.dashGhosts, fever1, fever2);
 
     if (scene.cupid) {
-        drawCupid(window, *scene.cupid, scene.elapsedTime, fever1);
+        drawCupid(target, *scene.cupid, scene.elapsedTime, fever1);
         if (scene.state == GameState::DuelPlaying) {
-            drawCenteredText(window, "P1", 13, scene.cupid->pos + sf::Vector2f{0.0f, -44.0f},
-                             sf::Color(255, 226, 120), true);
+            drawCenteredText(target, "P1", 13, scene.cupid->pos + sf::Vector2f{0.0f, -44.0f}, sf::Color(255, 226, 120), true);
         }
     }
     if (scene.cupid2) {
-        drawCupid(window, *scene.cupid2, scene.elapsedTime, fever2);
+        drawCupid(target, *scene.cupid2, scene.elapsedTime, fever2);
         if (scene.state == GameState::DuelPlaying) {
-            drawCenteredText(window, "P2", 13, scene.cupid2->pos + sf::Vector2f{0.0f, -44.0f},
-                             sf::Color(115, 245, 255), true);
+            std::string p2Tag = (scene.save && scene.save->settings.duelVsBot) ? "BOT" : "P2";
+            drawCenteredText(target, p2Tag, 13, scene.cupid2->pos + sf::Vector2f{0.0f, -44.0f}, sf::Color(115, 245, 255), true);
         }
     }
 
     if (scene.hearts) {
         for (const auto& h : *scene.hearts) {
-            if (h.alive && h.state == HeartState::Held) {
-                drawHeart(window, h, false, scene.elapsedTime);
-            }
+            if (h.alive && h.state == HeartState::Held) drawHeart(target, h, false, cbSym, scene.elapsedTime);
         }
     }
 
-    if (scene.particles)     drawParticles(window, *scene.particles);
-    if (scene.floatingTexts) drawFloatingTexts(window, *scene.floatingTexts);
+    if (scene.particles)     drawParticles(target, *scene.particles);
+    if (scene.floatingTexts) drawFloatingTexts(target, *scene.floatingTexts);
+    target.setView(origView);
+}
 
-    // Unshaken crisp UI & overlays
-    window.setView(baseView);
+void Renderer::drawPowerUps(sf::RenderTarget& target, const std::vector<PowerUp>& powerUps, float time) {
+    for (const auto& pu : powerUps) {
+        if (!pu.alive) continue;
+        sf::Vector2f p = pu.pos + sf::Vector2f{0.0f, std::sin(time * 5.0f + pu.age) * 4.0f};
+        sf::Color col;
+        const char* sym = "+";
+        if (pu.kind == PowerUpKind::SpeedBoost)      { col = sf::Color(95, 255, 215);  sym = ">>"; }
+        else if (pu.kind == PowerUpKind::Magnet)     { col = sf::Color(205, 130, 255); sym = "M"; }
+        else if (pu.kind == PowerUpKind::RivalShock) { col = sf::Color(255, 90, 145);  sym = "!"; }
+        else                                         { col = sf::Color(255, 224, 85);  sym = "2x"; }
 
-    if (scene.lightningFlash > 0.01f) {
-        sf::RectangleShape flash({static_cast<float>(logicalSize.x), static_cast<float>(logicalSize.y)});
-        flash.setFillColor(sf::Color(205, 232, 255, static_cast<std::uint8_t>(scene.lightningFlash * 72.0f)));
-        window.draw(flash, sf::RenderStates(sf::BlendAdd));
+        drawBloom(target, p, pu.radius * 2.5f, math::withAlpha(col, 125));
+        sf::CircleShape orb(pu.radius, 6);
+        orb.setOrigin({pu.radius, pu.radius});
+        orb.setPosition(p);
+        orb.setRotation(sf::degrees(time * 65.0f));
+        orb.setFillColor(sf::Color(28, 12, 48, 225));
+        orb.setOutlineColor(col);
+        orb.setOutlineThickness(2.6f);
+        target.draw(orb);
+        drawCenteredText(target, sym, 14, p, col, true);
     }
-
-    if (scene.duelMode && (scene.state == GameState::DuelPlaying || scene.state == GameState::Paused || scene.state == GameState::DuelResult)) {
-        drawDuelHud(window, logicalSize, scene);
-    } else if (scene.state == GameState::Playing || scene.state == GameState::Paused ||
-               scene.state == GameState::LevelClear || scene.state == GameState::StoryIntro ||
-               scene.state == GameState::GameOver) {
-        drawHud(window, logicalSize, scene);
-    }
-
-    if (scene.boss && scene.boss->active &&
-        (scene.state == GameState::Playing || scene.state == GameState::Paused)) {
-        drawBossHpBar(window, logicalSize, *scene.boss);
-    }
-
-    if (scene.state == GameState::Title)           drawTitleOverlay(window, logicalSize, scene);
-    else if (scene.state == GameState::StoryIntro) drawStoryIntroOverlay(window, logicalSize, scene);
-    else if (scene.state == GameState::LevelClear) drawLevelClearOverlay(window, logicalSize, scene);
-    else if (scene.state == GameState::GameOver)   drawGameOverOverlay(window, logicalSize, scene);
-    else if (scene.state == GameState::DuelResult) drawDuelResultOverlay(window, logicalSize, scene);
-    else if (scene.state == GameState::Victory)    drawVictoryOverlay(window, logicalSize, scene);
-    else if (scene.state == GameState::Paused)     drawPauseOverlay(window, logicalSize, scene);
-
-    if (scene.state == GameState::Playing || scene.state == GameState::DuelPlaying) drawCrosshair(window, scene);
-
-    window.display();
 }
 
 void Renderer::drawBackground(sf::RenderTarget& target, sf::Vector2u winSize,
@@ -691,7 +877,8 @@ void Renderer::drawParametricHeart(sf::RenderTarget& target,
     target.draw(m_heartShape);
 }
 
-void Renderer::drawHeart(sf::RenderTarget& target, const Heart& heart, bool isSoulmateHighlight, float time) {
+void Renderer::drawHeart(sf::RenderTarget& target, const Heart& heart, bool isSoulmateHighlight,
+                         bool showSymbol, float time) {
     const auto& pal = math::heartPalette()[heart.colorIndex];
     sf::Color mainFill = heart.wildcard ? rainbowGoldColor(time) : pal.fill;
     sf::Color deepFill = heart.wildcard ? sf::Color(185, 120, 18) : pal.deep;
@@ -782,9 +969,11 @@ void Renderer::drawHeart(sf::RenderTarget& target, const Heart& heart, bool isSo
     gloss.setFillColor(sf::Color(255, 255, 255, 165));
     target.draw(gloss);
 
-    // Wildcard sparkling star emblem in center
+    // Wildcard sparkling star emblem OR Colorblind accessibility symbol!
     if (heart.wildcard) {
         drawStar(target, heart.pos, drawR * 0.42f, drawR * 0.18f, sf::Color(255, 252, 210), sf::Color(255, 195, 45));
+    } else if (showSymbol) {
+        drawHeartSymbol(target, heart.colorIndex, heart.pos + sf::Vector2f{0.0f, drawR * 0.04f}, drawR);
     }
 
     // Frozen crystal ice casing!
@@ -1223,6 +1412,7 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
     if (cupid.invulnTimer > 0.0f && static_cast<int>(time * 18.0f) % 2 == 0) return;
 
     const bool isP2 = (cupid.playerIndex == 1);
+    const SkinColors sk = skinPalette(cupid.skinIndex);
     sf::Vector2f p = cupid.pos;
     p.y += std::sin(time * 3.8f + (isP2 ? 2.0f : 0.0f)) * 2.5f;
 
@@ -1234,8 +1424,7 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
     target.draw(shadow);
 
     sf::Color auraCol = cupid.hurtFlash > 0.1f ? sf::Color(255, 70, 110, 155)
-                      : (fever ? (isP2 ? sf::Color(115, 255, 235, 145) : sf::Color(255, 210, 85, 130))
-                               : (isP2 ? sf::Color(85, 220, 255, 86) : sf::Color(255, 215, 155, 72)));
+                      : (fever ? sf::Color(255, 215, 85, 138) : math::withAlpha(sk.bodyEdge, 82));
     drawBloom(target, p, fever ? 74.0f : 52.0f, auraCol);
 
     float wingFlap = (cupid.stunTimer > 0.0f) ? 0.0f : std::sin(cupid.wingPhase) * 0.44f;
@@ -1248,10 +1437,8 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
         outerWing.setPoint(4, {side * 10.0f, 12.0f});
         outerWing.setPosition(p + sf::Vector2f{side * 10.0f, -2.0f});
         outerWing.setRotation(sf::radians(side * wingFlap));
-        outerWing.setFillColor(isP2 ? sf::Color(225, 248, 255, 240)
-                                    : (fever ? sf::Color(255, 248, 210, 245) : sf::Color(255, 250, 255, 238)));
-        outerWing.setOutlineColor(isP2 ? sf::Color(115, 220, 255, 215)
-                                       : (fever ? sf::Color(255, 205, 85, 220) : sf::Color(235, 200, 240, 195)));
+        outerWing.setFillColor(fever ? sf::Color(255, 248, 210, 245) : sk.wingFill);
+        outerWing.setOutlineColor(fever ? sf::Color(255, 205, 85, 220) : sk.wingEdge);
         outerWing.setOutlineThickness(1.6f);
         target.draw(outerWing);
 
@@ -1262,22 +1449,20 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
         innerWing.setPoint(3, {side * 10.0f, 9.0f});
         innerWing.setPosition(p + sf::Vector2f{side * 10.0f, -2.0f});
         innerWing.setRotation(sf::radians(side * wingFlap));
-        innerWing.setFillColor(isP2 ? sf::Color(180, 240, 255, 195) : sf::Color(255, 224, 240, 195));
+        innerWing.setFillColor(math::withAlpha(sk.wingEdge, 155));
         target.draw(innerWing);
     }
 
     sf::CircleShape body(cupid.radius * 0.86f, 28);
     body.setOrigin({body.getRadius(), body.getRadius()});
     body.setPosition(p + sf::Vector2f{0.0f, 2.0f});
-    body.setFillColor(isP2 ? sf::Color(232, 248, 255) : sf::Color(255, 242, 246));
-    body.setOutlineColor(isP2 ? sf::Color(52, 210, 255) : (fever ? sf::Color(255, 208, 72) : sf::Color(255, 130, 168)));
+    body.setFillColor(sk.wingFill);
+    body.setOutlineColor(fever ? sf::Color(255, 208, 72) : sk.bodyEdge);
     body.setOutlineThickness(2.3f);
     target.draw(body);
 
-    drawThickLine(target, p + sf::Vector2f{-11.0f, -6.0f}, p + sf::Vector2f{11.0f, 10.0f},
-                  4.5f, isP2 ? sf::Color(42, 178, 255) : sf::Color(255, 92, 136));
-    drawParametricHeart(target, p + sf::Vector2f{0.0f, 2.0f}, 5.5f, 0.0f,
-                        isP2 ? sf::Color(190, 248, 255) : sf::Color(255, 218, 96));
+    drawThickLine(target, p + sf::Vector2f{-11.0f, -6.0f}, p + sf::Vector2f{11.0f, 10.0f}, 4.5f, sk.sash);
+    drawParametricHeart(target, p + sf::Vector2f{0.0f, 2.0f}, 5.5f, 0.0f, sk.halo);
 
     sf::Vector2f headPos = p + sf::Vector2f{0.0f, -11.0f};
     sf::CircleShape head(10.5f, 24);
@@ -1292,7 +1477,7 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
         sf::CircleShape curl(4.5f, 12);
         curl.setOrigin({4.5f, 4.5f});
         curl.setPosition(headPos + sf::Vector2f{i * 5.2f, -7.5f + std::abs(i) * 1.5f});
-        curl.setFillColor(isP2 ? sf::Color(175, 232, 255) : sf::Color(255, 206, 84));
+        curl.setFillColor(sk.hair);
         target.draw(curl);
     }
 
@@ -1310,12 +1495,10 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
     haloRing.setScale({1.18f, 0.40f});
     haloRing.setPosition(headPos + sf::Vector2f{0.0f, -15.5f + std::sin(time * 5.0f) * 1.2f});
     haloRing.setFillColor(sf::Color::Transparent);
-    haloRing.setOutlineColor(isP2 ? sf::Color(115, 242, 255, 245)
-                                  : (fever ? sf::Color(255, 245, 145) : sf::Color(255, 228, 110, 240)));
+    haloRing.setOutlineColor(fever ? sf::Color(255, 245, 145) : sk.halo);
     haloRing.setOutlineThickness(fever ? 3.0f : 2.4f);
     target.draw(haloRing);
 
-    // Orbiting dizzy stars when stunned by rival!
     if (cupid.stunTimer > 0.0f) {
         for (int k = 0; k < 3; ++k) {
             float a = time * 8.0f + k * (math::TWO_PI / 3.0f);
@@ -1327,13 +1510,9 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
     if (cupid.dashCooldown > 0.0f) {
         float ready = 1.0f - math::clamp(cupid.dashCooldown / Cupid::kDashCooldown, 0.0f, 1.0f);
         sf::Vector2f dp{cupid.pos.x - 18.0f, cupid.pos.y + cupid.radius + 9.0f};
-        sf::RectangleShape bg({36.0f, 3.5f});
-        bg.setPosition(dp);
-        bg.setFillColor(sf::Color(20, 10, 35, 180));
+        sf::RectangleShape bg({36.0f, 3.5f}); bg.setPosition(dp); bg.setFillColor(sf::Color(20, 10, 35, 180));
         target.draw(bg);
-        sf::RectangleShape fg({36.0f * ready, 3.5f});
-        fg.setPosition(dp);
-        fg.setFillColor(isP2 ? sf::Color(120, 245, 255, 230) : sf::Color(255, 224, 125, 230));
+        sf::RectangleShape fg({36.0f * ready, 3.5f}); fg.setPosition(dp); fg.setFillColor(sk.bow);
         target.draw(fg);
     }
 
@@ -1345,14 +1524,13 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
     const float bowRadius = 20.0f;
     const float maxArc = 1.15f;
     sf::Vector2f topTip{}, botTip{}, prevPt{};
-    sf::Color bowCol = isP2 ? sf::Color(115, 232, 255) : sf::Color(255, 206, 86);
     for (int i = 0; i <= arcSegs; ++i) {
         float t = -1.0f + 2.0f * (static_cast<float>(i) / static_cast<float>(arcSegs));
         float a = cupid.aimAngle + t * maxArc;
         sf::Vector2f pt = (bowCenter - aimDir * (bowRadius * 0.52f)) + math::fromAngle(a) * bowRadius;
         if (i == 0) topTip = pt;
         if (i == arcSegs) botTip = pt;
-        if (i > 0) drawThickLine(target, prevPt, pt, 3.4f, bowCol);
+        if (i > 0) drawThickLine(target, prevPt, pt, 3.4f, sk.bow);
         prevPt = pt;
     }
 
@@ -1362,10 +1540,9 @@ void Renderer::drawCupid(sf::RenderTarget& target, const Cupid& cupid, float tim
 
     if (cupid.heldHeartId == -1 && cupid.recoil < 0.25f) {
         sf::Vector2f arrowTip = bowCenter + aimDir * 15.0f;
-        drawThickLine(target, stringMid, arrowTip, 2.4f, isP2 ? sf::Color(175, 245, 255) : sf::Color(255, 224, 125));
+        drawThickLine(target, stringMid, arrowTip, 2.4f, sk.bow);
         drawParametricHeart(target, arrowTip, 5.8f, cupid.aimAngle * 180.0f / math::PI - 90.0f,
-                            isP2 ? sf::Color(46, 215, 255) : sf::Color(255, 84, 138),
-                            sf::Color(255, 245, 210), 1.0f);
+                            sk.sash, sf::Color(255, 245, 210), 1.0f);
     }
 }
 
@@ -1542,7 +1719,9 @@ void Renderer::drawBossHpBar(sf::RenderTarget& target, sf::Vector2u winSize, con
     drawRoundedPanel(target, sf::FloatRect({bx - 16.0f, by - 22.0f}, {barW + 32.0f, 52.0f}),
                      sf::Color(26, 8, 42, 222), sf::Color(240, 72, 168, 195), 1.8f);
 
-    drawCenteredText(target, "LORD MALAKOR — AYRILIK LORDU  (FAZ " + std::to_string(boss.phase) + "/3)",
+    std::string bName = boss.displayName.empty() ? "LORD MALAKOR" : boss.displayName;
+    int maxPhase = (boss.kind == BossKind::Malakor) ? 3 : 2;
+    drawCenteredText(target, bName + "  (" + std::to_string(boss.phase) + "/" + std::to_string(maxPhase) + ")",
                      14, {w * 0.5f, by - 10.0f}, sf::Color(255, 200, 230), true);
 
     drawRoundedPanel(target, sf::FloatRect({bx, by + 4.0f}, {barW, barH}),
@@ -1633,74 +1812,279 @@ void Renderer::drawTitleOverlay(sf::RenderTarget& target, sf::Vector2u winSize, 
     if (!m_fontLoaded) return;
     const float w = static_cast<float>(winSize.x);
     const float h = static_cast<float>(winSize.y);
+    const Language lg = scene.save ? scene.save->settings.language : Language::Turkish;
 
-    sf::FloatRect card({w * 0.5f - 375.0f, h * 0.5f - 275.0f}, {750.0f, 550.0f});
-    drawRoundedPanel(target, card, sf::Color(18, 7, 34, 226), sf::Color(255, 155, 208, 175), 2.5f);
+    sf::FloatRect card({w * 0.5f - 375.0f, h * 0.5f - 285.0f}, {750.0f, 570.0f});
+    drawRoundedPanel(target, card, sf::Color(18, 7, 34, 228), sf::Color(255, 155, 208, 175), 2.5f);
 
     float pulse = 1.0f + 0.08f * std::sin(scene.elapsedTime * 4.2f);
-    drawBloom(target, {w * 0.5f - 210.0f, card.position.y + 64.0f}, 54.0f, sf::Color(255, 65, 115, 110));
-    drawBloom(target, {w * 0.5f + 210.0f, card.position.y + 64.0f}, 54.0f, sf::Color(45, 220, 255, 110));
-    drawParametricHeart(target, {w * 0.5f - 210.0f, card.position.y + 64.0f}, 24.0f * pulse, -14.0f,
+    drawBloom(target, {w * 0.5f - 210.0f, card.position.y + 62.0f}, 54.0f, sf::Color(255, 65, 115, 110));
+    drawBloom(target, {w * 0.5f + 210.0f, card.position.y + 62.0f}, 54.0f, sf::Color(45, 220, 255, 110));
+    drawParametricHeart(target, {w * 0.5f - 210.0f, card.position.y + 62.0f}, 24.0f * pulse, -14.0f,
                         sf::Color(255, 62, 104), sf::Color(255, 220, 232), 2.0f);
-    drawParametricHeart(target, {w * 0.5f + 210.0f, card.position.y + 64.0f}, 24.0f * pulse, 14.0f,
+    drawParametricHeart(target, {w * 0.5f + 210.0f, card.position.y + 62.0f}, 24.0f * pulse, 14.0f,
                         sf::Color(46, 213, 255), sf::Color(210, 248, 255), 2.0f);
 
-    drawCenteredText(target, "CUPID'S ARROW", 52, {w * 0.5f, card.position.y + 58.0f},
-                     sf::Color(255, 234, 175), true);
-    drawCenteredText(target, "Kırık Kalplerin Gölgesi  •  8 Benzersiz Diyar & Boss Savaşı", 18,
-                     {w * 0.5f, card.position.y + 104.0f}, sf::Color(255, 148, 205), true);
+    drawCenteredText(target, "CUPID'S ARROW", 52, {w * 0.5f, card.position.y + 56.0f}, sf::Color(255, 234, 175), true);
+    drawCenteredText(target, loc(lg, "Kırık Kalplerin Gölgesi  •  8 Diyar, 3 Boss & 2P Düello",
+                                     "Shadow of Broken Hearts  •  8 Realms, 3 Bosses & 2P Duel"),
+                     18, {w * 0.5f, card.position.y + 102.0f}, sf::Color(255, 148, 205), true);
 
-    drawCenteredText(target, "Buzul Kalpler • Rüzgâr Girdapları • Işınlanma Portalları • Lazerler • Gölge Okçuları", 14,
-                     {w * 0.5f, card.position.y + 144.0f}, sf::Color(165, 240, 255), true);
+    drawCenteredText(target, loc(lg, "Roguelite Kartlar • Portallar • Girdaplar • Lazerler • Gamepad & AI Bot",
+                                     "Roguelite Upgrades • Portals • Vortices • Lasers • Gamepad & AI Bot"),
+                     14, {w * 0.5f, card.position.y + 140.0f}, sf::Color(165, 240, 255), true);
 
-    drawCenteredText(target, "KONTROLLER", 17, {w * 0.5f, card.position.y + 188.0f},
-                     sf::Color(255, 224, 130), true);
-    drawCenteredText(target, "WASD / Oklar: Hareket   •   [SPACE / SHIFT]: Melek Atılması (Dash)", 16,
-                     {w * 0.5f, card.position.y + 220.0f}, sf::Color(245, 238, 255));
-    drawCenteredText(target, "Sol Tık: Ok At / Fırlat (Basılı Tut: Güçlü)   •   Sağ Tık / E: Bırak", 16,
-                     {w * 0.5f, card.position.y + 250.0f}, sf::Color(245, 238, 255));
-    drawCenteredText(target, "x4 Kombo -> AŞK ATEŞİ (2x Skor + Hız)   •   x5 Kombo -> +1 Can Şifası!", 15,
-                     {w * 0.5f, card.position.y + 284.0f}, sf::Color(255, 215, 110), true);
-    drawCenteredText(target, "Süre bitmeden tüm kalpleri kavuştur ve her bölümden 3 Yıldız topla!", 14,
-                     {w * 0.5f, card.position.y + 314.0f}, sf::Color(235, 200, 240));
+    drawCenteredText(target, loc(lg, "KONTROLLER", "CONTROLS"), 16, {w * 0.5f, card.position.y + 182.0f}, sf::Color(255, 224, 130), true);
+    drawCenteredText(target, loc(lg, "WASD / Gamepad: Hareket   •   [SPACE / SHIFT]: Melek Atılması (Dash)",
+                                     "WASD / Gamepad: Move   •   [SPACE / SHIFT]: Angel Dash"),
+                     15, {w * 0.5f, card.position.y + 212.0f}, sf::Color(245, 238, 255));
+    drawCenteredText(target, loc(lg, "Sol Tık: Ok At / Fırlat (Basılı Tut: Güçlü)   •   Sağ Tık / E: Bırak",
+                                     "Left Click: Shoot / Launch (Hold: Charge)   •   Right Click / E: Drop"),
+                     15, {w * 0.5f, card.position.y + 240.0f}, sf::Color(245, 238, 255));
+    drawCenteredText(target, loc(lg, "x4 Kombo -> AŞK ATEŞİ (2x Skor)   •   Rekor: ",
+                                     "x4 Combo -> LOVE FEVER (2x Score)   •   High Score: ") + std::to_string(scene.highScore),
+                     15, {w * 0.5f, card.position.y + 274.0f}, sf::Color(255, 215, 110), true);
 
-    // Chapter Star Progress Strip (1..8) + Quick Jump Hint!
+    // Chapter Star Progress Strip (1..8)
     if (scene.chapterStars) {
-        drawCenteredText(target, "BÖLÜM YILDIZLARI  (Hızlı Geçiş İçin Klavyeden 1–8 Tuşlayabilirsin)", 13,
-                         {w * 0.5f, card.position.y + 358.0f}, sf::Color(215, 195, 235));
+        int totStars = scene.save ? scene.save->totalStars() : 0;
+        drawCenteredText(target, loc(lg, "BÖLÜM YILDIZLARI (", "CHAPTER STARS (") + std::to_string(totStars) +
+                                 loc(lg, "/24)  •  1–8 Tuşlarıyla Hızlı Geçiş", "/24)  •  Press 1–8 to Jump"),
+                         13, {w * 0.5f, card.position.y + 332.0f}, sf::Color(215, 195, 235));
         float startX = w * 0.5f - 280.0f;
         for (int i = 0; i < 8; ++i) {
             float bx = startX + i * 80.0f;
             int st = (*scene.chapterStars)[i];
-            drawRoundedPanel(target, sf::FloatRect({bx - 32.0f, card.position.y + 374.0f}, {64.0f, 44.0f}),
+            bool bossCh = (i == 3 || i == 5 || i == 7);
+            drawRoundedPanel(target, sf::FloatRect({bx - 32.0f, card.position.y + 350.0f}, {64.0f, 44.0f}),
                              sf::Color(32, 14, 54, 210),
-                             st > 0 ? sf::Color(255, 216, 105, 190) : sf::Color(150, 120, 180, 95), 1.4f);
-            drawCenteredText(target, std::to_string(i + 1), 15, {bx, card.position.y + 388.0f},
-                             i == 7 ? sf::Color(255, 110, 165) : sf::Color(245, 238, 255), true);
+                             st > 0 ? sf::Color(255, 216, 105, 195) : sf::Color(150, 120, 180, 95), 1.4f);
+            drawCenteredText(target, std::to_string(i + 1), 15, {bx, card.position.y + 364.0f},
+                             bossCh ? sf::Color(255, 115, 175) : sf::Color(245, 238, 255), true);
             for (int k = 0; k < 3; ++k) {
-                drawStar(target, {bx - 13.0f + k * 13.0f, card.position.y + 408.0f}, 5.5f, 2.5f,
+                drawStar(target, {bx - 13.0f + k * 13.0f, card.position.y + 384.0f}, 5.5f, 2.5f,
                          k < st ? sf::Color(255, 224, 85) : sf::Color(70, 50, 92));
             }
         }
     }
 
     float ctaPulse = 0.5f + 0.5f * std::sin(scene.elapsedTime * 5.0f);
-    // Two side-by-side mode buttons: 1P Story & 2P Cupid Duel!
-    sf::FloatRect btn1P({w * 0.5f - 346.0f, card.position.y + 450.0f}, {330.0f, 58.0f});
+    sf::FloatRect btn1P({w * 0.5f - 346.0f, card.position.y + 444.0f}, {330.0f, 54.0f});
     drawRoundedPanel(target, btn1P,
                      sf::Color(232, 56, 112, static_cast<std::uint8_t>(210 + ctaPulse * 45)),
                      sf::Color(255, 232, 165, 235), 2.2f);
-    drawCenteredText(target, "1P HİKÂYE MODU  (ENTER)", 18,
+    drawCenteredText(target, loc(lg, "1P HİKÂYE MODU  (ENTER)", "1P STORY CAMPAIGN  (ENTER)"), 17,
                      {btn1P.position.x + btn1P.size.x * 0.5f, btn1P.position.y + btn1P.size.y * 0.5f},
                      sf::Color::White, true);
 
-    sf::FloatRect btn2P({w * 0.5f + 16.0f, card.position.y + 450.0f}, {330.0f, 58.0f});
+    sf::FloatRect btn2P({w * 0.5f + 16.0f, card.position.y + 444.0f}, {330.0f, 54.0f});
     drawRoundedPanel(target, btn2P,
                      sf::Color(28, 148, 228, static_cast<std::uint8_t>(210 + (1.0f - ctaPulse) * 45)),
                      sf::Color(165, 248, 255, 238), 2.2f);
-    drawCenteredText(target, "2P AŞK DÜELLOSU  (V / TAB)", 18,
+    drawCenteredText(target, loc(lg, "2P AŞK DÜELLOSU  (V / TAB)", "2P CUPID DUEL  (V / TAB)"), 17,
                      {btn2P.position.x + btn2P.size.x * 0.5f, btn2P.position.y + btn2P.size.y * 0.5f},
                      sf::Color::White, true);
+
+    // Secondary Utility Row: Settings | Achievements | Duel Bot Toggle
+    int achCount = 0;
+    if (scene.save) for (bool b : scene.save->achievements) if (b) achCount++;
+    bool vsBot = (scene.save && scene.save->settings.duelVsBot);
+
+    sf::FloatRect btnSet({w * 0.5f - 346.0f, card.position.y + 508.0f}, {220.0f, 38.0f});
+    drawRoundedPanel(target, btnSet, sf::Color(40, 18, 66, 220), sf::Color(210, 175, 245, 160), 1.5f);
+    drawCenteredText(target, loc(lg, "[O] AYARLAR & KOSTÜM", "[O] SETTINGS & SKINS"), 14,
+                     {btnSet.position.x + 110.0f, btnSet.position.y + 19.0f}, sf::Color(242, 232, 255), true);
+
+    sf::FloatRect btnAch({w * 0.5f - 110.0f, card.position.y + 508.0f}, {220.0f, 38.0f});
+    drawRoundedPanel(target, btnAch, sf::Color(40, 18, 66, 220), sf::Color(255, 215, 115, 175), 1.5f);
+    drawCenteredText(target, loc(lg, "[T] BAŞARIMLAR (", "[T] ACHIEVEMENTS (") + std::to_string(achCount) + "/12)", 14,
+                     {btnAch.position.x + 110.0f, btnAch.position.y + 19.0f}, sf::Color(255, 228, 130), true);
+
+    sf::FloatRect btnBot({w * 0.5f + 126.0f, card.position.y + 508.0f}, {220.0f, 38.0f});
+    drawRoundedPanel(target, btnBot, sf::Color(22, 42, 74, 225),
+                     vsBot ? sf::Color(115, 250, 210, 210) : sf::Color(125, 215, 255, 160), 1.5f);
+    drawCenteredText(target, vsBot ? loc(lg, "[B] DÜELLO: VS AI BOT", "[B] DUEL: VS AI BOT")
+                                   : loc(lg, "[B] DÜELLO: 2P İNSAN", "[B] DUEL: 2P HUMAN"),
+                     14, {btnBot.position.x + 110.0f, btnBot.position.y + 19.0f}, sf::Color(165, 245, 255), true);
+}
+
+void Renderer::drawUpgradePickOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene) {
+    if (!m_fontLoaded || !scene.upgradeChoices) return;
+    const float w = static_cast<float>(winSize.x);
+    const float h = static_cast<float>(winSize.y);
+    const Language lg = scene.save ? scene.save->settings.language : Language::Turkish;
+
+    sf::RectangleShape dim({w, h});
+    dim.setFillColor(sf::Color(10, 4, 22, 175));
+    target.draw(dim);
+
+    drawCenteredText(target, loc(lg, "BİR YÜKSELTME KARTI SEÇ!", "CHOOSE AN UPGRADE CARD!"),
+                     34, {w * 0.5f, h * 0.5f - 205.0f}, sf::Color(255, 228, 130), true);
+    drawCenteredText(target, loc(lg, "Karta tıkla veya klavyeden [1] [2] [3] tuşla", "Click a card or press [1] [2] [3]"),
+                     16, {w * 0.5f, h * 0.5f - 166.0f}, sf::Color(225, 200, 245));
+
+    for (int k = 0; k < 3; ++k) {
+        UpgradeMeta meta = upgradeMeta((*scene.upgradeChoices)[k]);
+        float cx = w * 0.5f + (k - 1) * 280.0f;
+        sf::FloatRect cardRect({cx - 122.0f, h * 0.5f - 140.0f}, {244.0f, 290.0f});
+        bool hovered = cardRect.contains(scene.mousePos);
+
+        if (hovered) drawBloom(target, {cx, h * 0.5f}, 185.0f, math::withAlpha(meta.color, 90));
+        drawRoundedPanel(target, cardRect,
+                         hovered ? sf::Color(40, 16, 68, 248) : sf::Color(24, 10, 42, 240),
+                         meta.color, hovered ? 3.2f : 2.0f);
+
+        drawCenteredText(target, "[" + std::to_string(k + 1) + "]", 16, {cx, cardRect.position.y + 24.0f}, meta.color, true);
+        drawBloom(target, {cx, cardRect.position.y + 92.0f}, 54.0f, math::withAlpha(meta.color, 110));
+        drawParametricHeart(target, {cx, cardRect.position.y + 92.0f}, 26.0f, 0.0f, meta.color, sf::Color(255, 250, 225), 2.2f);
+        drawStar(target, {cx, cardRect.position.y + 92.0f}, 11.0f, 5.0f, sf::Color::White);
+
+        drawCenteredText(target, loc(lg, meta.titleTr, meta.titleEn), 19, {cx, cardRect.position.y + 158.0f}, meta.color, true);
+        drawWrappedText(target, loc(lg, meta.descTr, meta.descEn), 15,
+                        {cardRect.position.x + 20.0f, cardRect.position.y + 188.0f}, 204.0f,
+                        sf::Color(242, 234, 255), 1.35f);
+    }
+}
+
+void Renderer::drawSettingsOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene) {
+    if (!m_fontLoaded || !scene.save) return;
+    const float w = static_cast<float>(winSize.x);
+    const float h = static_cast<float>(winSize.y);
+    const auto& s = scene.save->settings;
+    const Language lg = s.language;
+
+    sf::RectangleShape dim({w, h}); dim.setFillColor(sf::Color(10, 4, 22, 185)); target.draw(dim);
+
+    sf::FloatRect card({w * 0.5f - 340.0f, h * 0.5f - 275.0f}, {680.0f, 550.0f});
+    drawRoundedPanel(target, card, sf::Color(20, 8, 38, 245), sf::Color(255, 200, 225, 200), 2.5f);
+
+    drawCenteredText(target, loc(lg, "AYARLAR & KOSTÜMLER", "SETTINGS & SKINS"), 30,
+                     {w * 0.5f, card.position.y + 42.0f}, sf::Color(255, 228, 140), true);
+
+    static const char* kSkinTr[4] = {"Altın Cupid (0★)", "Gümüş Ay (6★)", "Alev Kanat (12★)", "Gölge Avcısı (18★)"};
+    static const char* kSkinEn[4] = {"Gold Cupid (0★)", "Lunar Silver (6★)", "Solar Flame (12★)", "Shadow Hunter (18★)"};
+
+    const std::string rows[10][2] = {
+        {loc(lg, "Dil / Language", "Language / Dil"), lg == Language::Turkish ? "Türkçe" : "English"},
+        {loc(lg, "Müzik Sesi", "Music Volume"), std::to_string(s.musicVolume) + "%"},
+        {loc(lg, "Efekt (SFX) Sesi", "SFX Volume"), std::to_string(s.sfxVolume) + "%"},
+        {loc(lg, "Ekran Modu", "Display Mode"), s.fullscreen ? loc(lg, "Tam Ekran", "Fullscreen") : loc(lg, "Pencere", "Windowed")},
+        {loc(lg, "GLSL Bloom Shader", "GLSL Bloom Shader"), s.bloomShader ? loc(lg, "Açık", "ON") : loc(lg, "Kapalı", "OFF")},
+        {loc(lg, "Ekran Sarsıntısı", "Screen Shake"), s.screenShake ? loc(lg, "Açık", "ON") : loc(lg, "Kapalı", "OFF")},
+        {loc(lg, "Renk Körlüğü Simgeleri", "Colorblind Heart Symbols"), s.colorblindSymbols ? loc(lg, "Açık", "ON") : loc(lg, "Kapalı", "OFF")},
+        {loc(lg, "Cupid Kostümü", "Cupid Skin"), loc(lg, kSkinTr[s.selectedSkin], kSkinEn[s.selectedSkin])},
+        {loc(lg, "Düello P2 Rakibi", "Duel P2 Opponent"), s.duelVsBot ? loc(lg, "Yapay Zekâ (AI Bot)", "AI Bot") : loc(lg, "2. Oyuncu (İnsan)", "2P Human")},
+        {loc(lg, "GERİ DÖN (ESC)", "BACK (ESC)"), ""}
+    };
+
+    const float startY = h * 0.5f - 205.0f;
+    for (int r = 0; r < 10; ++r) {
+        bool sel = (r == scene.settingsSelectedRow);
+        sf::FloatRect rr({w * 0.5f - 310.0f, startY + r * 43.0f}, {620.0f, 38.0f});
+        drawRoundedPanel(target, rr,
+                         sel ? sf::Color(68, 26, 98, 235) : sf::Color(30, 12, 52, 185),
+                         sel ? sf::Color(255, 224, 120, 235) : sf::Color(150, 115, 185, 90),
+                         sel ? 2.0f : 1.0f);
+
+        sf::Text lbl(m_font, math::utf8(rows[r][0]), 16);
+        lbl.setStyle(sel ? sf::Text::Bold : sf::Text::Regular);
+        lbl.setFillColor(sel ? sf::Color(255, 238, 165) : sf::Color(235, 224, 248));
+        lbl.setPosition({rr.position.x + 20.0f, rr.position.y + 8.0f});
+        target.draw(lbl);
+
+        if (!rows[r][1].empty()) {
+            sf::Text val(m_font, math::utf8("◀  " + rows[r][1] + "  ▶"), 16);
+            val.setStyle(sf::Text::Bold);
+            val.setFillColor(sf::Color(155, 242, 255));
+            auto vb = val.getLocalBounds();
+            val.setPosition({rr.position.x + rr.size.x - 20.0f - vb.size.x, rr.position.y + 8.0f});
+            target.draw(val);
+        }
+    }
+
+    drawCenteredText(target, loc(lg, "Toplam Yıldız: ", "Total Stars: ") + std::to_string(scene.save->totalStars()) +
+                             loc(lg, "★  •  Ayarlar otomatik kaydedilir", "★  •  Settings auto-save"),
+                     13, {w * 0.5f, card.position.y + card.size.y - 20.0f}, sf::Color(215, 195, 235));
+}
+
+void Renderer::drawAchievementsOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene) {
+    if (!m_fontLoaded || !scene.save) return;
+    const float w = static_cast<float>(winSize.x);
+    const float h = static_cast<float>(winSize.y);
+    const Language lg = scene.save->settings.language;
+
+    sf::RectangleShape dim({w, h}); dim.setFillColor(sf::Color(10, 4, 22, 185)); target.draw(dim);
+
+    sf::FloatRect card({w * 0.5f - 410.0f, h * 0.5f - 280.0f}, {820.0f, 560.0f});
+    drawRoundedPanel(target, card, sf::Color(20, 8, 38, 245), sf::Color(255, 215, 115, 210), 2.5f);
+
+    int unlocked = 0;
+    for (bool b : scene.save->achievements) if (b) unlocked++;
+    drawCenteredText(target, loc(lg, "BAŞARIMLAR (", "ACHIEVEMENTS (") + std::to_string(unlocked) + "/12)",
+                     30, {w * 0.5f, card.position.y + 40.0f}, sf::Color(255, 228, 125), true);
+
+    const auto& list = allAchievements();
+    for (int i = 0; i < 12; ++i) {
+        int col = i % 2;
+        int row = i / 2;
+        bool ok = scene.save->achievements[i];
+        sf::FloatRect box({card.position.x + 28.0f + col * 392.0f, card.position.y + 78.0f + row * 72.0f}, {372.0f, 62.0f});
+        drawRoundedPanel(target, box,
+                         ok ? sf::Color(48, 22, 74, 235) : sf::Color(26, 12, 42, 185),
+                         ok ? sf::Color(255, 218, 95, 225) : sf::Color(120, 95, 145, 95),
+                         ok ? 1.8f : 1.0f);
+
+        drawStar(target, {box.position.x + 28.0f, box.position.y + 31.0f}, 14.0f, 6.5f,
+                 ok ? sf::Color(255, 224, 78) : sf::Color(68, 52, 88));
+
+        sf::Text t1(m_font, math::utf8(loc(lg, list[i].titleTr, list[i].titleEn)), 15);
+        t1.setStyle(sf::Text::Bold);
+        t1.setFillColor(ok ? sf::Color(255, 236, 145) : sf::Color(175, 158, 192));
+        t1.setPosition({box.position.x + 54.0f, box.position.y + 10.0f});
+        target.draw(t1);
+
+        sf::Text t2(m_font, math::utf8(loc(lg, list[i].descTr, list[i].descEn)), 12);
+        t2.setFillColor(ok ? sf::Color(235, 225, 248) : sf::Color(145, 130, 165));
+        t2.setPosition({box.position.x + 54.0f, box.position.y + 34.0f});
+        target.draw(t2);
+    }
+
+    drawCenteredText(target, loc(lg, "Kapatmak için Tıkla veya [ESC]", "Click or press [ESC] to close"),
+                     15, {w * 0.5f, card.position.y + card.size.y - 24.0f}, sf::Color(215, 195, 235));
+}
+
+void Renderer::drawAchievementToasts(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene) {
+    if (!m_fontLoaded || !scene.toasts || scene.toasts->empty()) return;
+    const float w = static_cast<float>(winSize.x);
+
+    float yOff = 84.0f;
+    for (const auto& toast : *scene.toasts) {
+        float slideIn = math::clamp(toast.age / 0.30f, 0.0f, 1.0f);
+        float fadeOut = math::clamp((toast.lifetime - toast.age) / 0.45f, 0.0f, 1.0f);
+        float alpha = std::min(slideIn, fadeOut);
+        float x = w - 310.0f + (1.0f - slideIn) * 120.0f;
+
+        sf::FloatRect box({x, yOff}, {288.0f, 60.0f});
+        drawRoundedPanel(target, box,
+                         sf::Color(28, 12, 48, static_cast<std::uint8_t>(235 * alpha)),
+                         sf::Color(255, 220, 95, static_cast<std::uint8_t>(240 * alpha)), 2.2f);
+        drawStar(target, {x + 28.0f, yOff + 30.0f}, 14.0f, 6.5f,
+                 sf::Color(255, 224, 80, static_cast<std::uint8_t>(255 * alpha)));
+
+        sf::Text t1(m_font, math::utf8(toast.title), 12);
+        t1.setStyle(sf::Text::Bold);
+        t1.setFillColor(sf::Color(255, 218, 95, static_cast<std::uint8_t>(255 * alpha)));
+        t1.setPosition({x + 52.0f, yOff + 10.0f});
+        target.draw(t1);
+
+        sf::Text t2(m_font, math::utf8(toast.subtitle), 15);
+        t2.setStyle(sf::Text::Bold);
+        t2.setFillColor(sf::Color(255, 250, 255, static_cast<std::uint8_t>(255 * alpha)));
+        t2.setPosition({x + 52.0f, yOff + 29.0f});
+        target.draw(t2);
+
+        yOff += 70.0f;
+    }
 }
 
 void Renderer::drawDuelHud(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene) {
@@ -2018,24 +2402,26 @@ void Renderer::drawVictoryOverlay(sf::RenderTarget& target, sf::Vector2u winSize
                      {w * 0.5f, card.position.y + 466.0f}, sf::Color(215, 190, 228));
 }
 
-void Renderer::drawPauseOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& /*scene*/) {
+void Renderer::drawPauseOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene) {
     if (!m_fontLoaded) return;
     const float w = static_cast<float>(winSize.x);
     const float h = static_cast<float>(winSize.y);
+    const Language lg = scene.save ? scene.save->settings.language : Language::Turkish;
 
     sf::RectangleShape dim({w, h});
     dim.setFillColor(sf::Color(10, 4, 20, 155));
     target.draw(dim);
 
-    sf::FloatRect card({w * 0.5f - 215.0f, h * 0.5f - 140.0f}, {430.0f, 280.0f});
-    drawRoundedPanel(target, card, sf::Color(24, 10, 42, 240), sf::Color(255, 195, 220, 185), 2.2f);
+    sf::FloatRect card({w * 0.5f - 220.0f, h * 0.5f - 155.0f}, {440.0f, 310.0f});
+    drawRoundedPanel(target, card, sf::Color(24, 10, 42, 242), sf::Color(255, 195, 220, 185), 2.2f);
 
-    drawCenteredText(target, "DURAKLATILDI", 34, {w * 0.5f, card.position.y + 52.0f},
+    drawCenteredText(target, loc(lg, "DURAKLATILDI", "PAUSED"), 34, {w * 0.5f, card.position.y + 48.0f},
                      sf::Color(255, 228, 145), true);
-    drawCenteredText(target, "[ESC / P / Tıkla]  Devam Et", 18, {w * 0.5f, card.position.y + 116.0f}, sf::Color(245, 238, 255));
-    drawCenteredText(target, "[R]  Bölümü Yeniden Başlat", 18, {w * 0.5f, card.position.y + 152.0f}, sf::Color(245, 238, 255));
-    drawCenteredText(target, "[M]  Sesi Aç / Kapat", 18, {w * 0.5f, card.position.y + 188.0f}, sf::Color(245, 238, 255));
-    drawCenteredText(target, "[Q]  Ana Menüye Dön", 18, {w * 0.5f, card.position.y + 224.0f}, sf::Color(255, 170, 195));
+    drawCenteredText(target, loc(lg, "[ESC / P / Tıkla]  Devam Et", "[ESC / P / Click]  Resume"), 17, {w * 0.5f, card.position.y + 110.0f}, sf::Color(245, 238, 255));
+    drawCenteredText(target, loc(lg, "[O]  Ayarlar & Kostümler", "[O]  Settings & Skins"), 17, {w * 0.5f, card.position.y + 144.0f}, sf::Color(165, 242, 255));
+    drawCenteredText(target, loc(lg, "[R]  Yeniden Başlat", "[R]  Restart"), 17, {w * 0.5f, card.position.y + 178.0f}, sf::Color(245, 238, 255));
+    drawCenteredText(target, loc(lg, "[M]  Sesi Aç / Kapat", "[M]  Mute / Unmute"), 17, {w * 0.5f, card.position.y + 212.0f}, sf::Color(245, 238, 255));
+    drawCenteredText(target, loc(lg, "[Q]  Ana Menüye Dön", "[Q]  Main Menu"), 17, {w * 0.5f, card.position.y + 248.0f}, sf::Color(255, 170, 195));
 }
 
 void Renderer::drawCrosshair(sf::RenderTarget& target, const RenderScene& scene) {

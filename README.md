@@ -1,39 +1,26 @@
-# Cupid's Arrow: Kırık Kalplerin Gölgesi (`sfml-heart`)
+# Cupid's Arrow: Shadow of Broken Hearts (`sfml-heart`)
 
-Orijinal `sfml-heart` parametrik kalp eğrisi (`16·sin³(t)`, `13·cos(t) - 5·cos(2t) - 2·cos(3t) - cos(4t)`) üzerine kurulu, **C++17 + SFML 3** ile yazılmış **8 bölümlük hikâyeli Cupid nişancılık/eşleştirme oyunu** ve **2 kişilik yerel düello (Aşk Düellosu)** modu.
+Orijinal `sfml-heart` parametrik kalp eğrisi (`16·sin³(t)`, `13·cos(t) - 5·cos(2t) - 2·cos(3t) - cos(4t)`) üzerine kurulu, **C++17 + SFML 3** ile geliştirilmiş **8 bölümlük hikâyeli aksiyon/eşleştirme oyunu**, **Roguelite yükseltme sistemi** ve **2 kişilik yerel / AI Bot düello** modu.
 
-## Özellikler
+## Öne Çıkan Özellikler
 
-- **8 Bölümlük Hikâye Modu (1P):** Ayrılık Lordu **Lord Malakor**'un parçaladığı Ebedi Aşk Kristali'ni kurtarmak için karakter portreli diyaloglar ve 8 farklı görsel diyar teması.
-- **Tekrarsız Bölüm Mekanikleri:**
-  - **Buzul Kalpler:** Önce okla veya çarparak buzunu kır, sonra çek.
-  - **Rüzgâr Girdapları (Vortex):** Kalplerin ve okların yörüngesini büker.
-  - **Lanetli Saatli Kalpler:** Süre dolmadan eşleştirip kurtarma bonusu kazan.
-  - **Işınlanma Portalları:** Kalpleri bir portaldan atıp ötekinden hızlandırarak çıkar.
-  - **Nabızlı Karanlık Lazerler & Sabit/Hareketli Engeller.**
-  - **Altın Joker Kalp:** Her renkle eşleşir.
-- **4 Minyon Tipi + 3 Fazlı Baş Kötü (Lord Malakor):** Engelleyici, Ayrılık Cini, Lazer Nişanlı Gölge Okçusu (Sniper), Hücum Muhafızı ve 8. bölümde 900 HP'li Lord Malakor savaşı (eşleşen her kalp çifti Malakor'a **Aşk Işını** gönderir!).
-- **Bağımlılık Döngüsü:** Bölüm sayacı, **3 Yıldız (`★ ★ ★`)** derecelendirmesi, kombo erime çubuğu, x4'te **Aşk Ateşi (`2x Skor & Hız`)**, `Space/Shift` ile **Melek Atılması (Dash)** ve final sonrası **Sonsuz Ustalık Modu**.
-- **2 Kişilik Yerel Düello (2P Aşk Düellosu):** 90 saniyelik halat çekme skor yarışı (+ eşitlikte Altın Kalp Uzatması), 3 farklı düello arenası, **rakibin elinden okla kalp çalma**, **fırlatılan kalple rakibi sersemletme** ve P2 için **Akıllı Hedef Kilidi**.
-- **Prosedürel Grafik & Ses:** Harici asset gerektirmeden `sf::BlendAdd` optik ışık parlamaları, 3D gölgeli kalpler, 2.5D engeller ve sentezlenmiş SFML ses efektleri.
+- **Görsel & Shader Pipeline:** `sf::RenderTexture` + **GLSL Post-Processing Bloom, Fever Chromatic Aberration & Vignette Shader**, `sf::BlendAdd` ışık parlamaları, 8 benzersiz diyar atmosferi, 3D gölgeli kalpler ve açılabilir **Renk Körlüğü Kalp Sembolleri**.
+- **Prosedürel Müzik & Mikser:** 4 döngülü sentezlenmiş oyun müziği (*Menü*, *Diyar*, *Boss*, *2P Düello* — Aşk Ateşi'nde dinamik hızlanır!) + ayrı **Müzik / SFX** ses kontrolleri.
+- **8 Bölümlük Hikâye + 3 Boss:** Ara Boss **Komutan Vex (Bölüm 4)**, Ara Boss **Portal Büyücüsü Nyx (Bölüm 6)** ve 3 fazlı Final Boss **Lord Malakor (Bölüm 8)** + Sonsuz Ustalık Modu.
+- **Roguelite Yükseltme Kartları & Meta-İlerleme:** Her bölüm sonunda 8 benzersiz güçlendirme kartından 3'ü rastgele sunulur (*Hızlı Yay, Mıknatıs İpi, Aşk Patlaması, Yıldırım Kanat, Sektirme Ustası, Aşk Ateşi Kalbi, Zaman Kristali, Melek Kalkanı*). Toplanan yıldızlarla **4 Cupid Kostümü** açılır!
+- **2P Aşk Düellosu + AI Bot & Güçlendirmeler:** 3 farklı arena, 90 sn halat çekme skor yarışı + Altın Kalp Uzatması, kalp çalma, rakip sersemletme, 4 arena güçlendirmesi ve tek başına oynamak için **AI Bot** seçeneği.
+- **Steam Hazırlığı:** Kalıcı Save (`save.cfg`), **12 Başarım + Canlı Toast Bildirimleri**, **Türkçe / English** canlı dil geçişi, **Gamepad (`sf::Joystick`)** desteği, `SteamBridge` SDK entegrasyon katmanı ve **Windows / macOS / Linux GitHub Actions CI** derleme hattı.
 
 ## Kontroller
 
-### 1P Hikâye Modu
-| Tuş / Fare | İşlev |
-| --- | --- |
-| `W A S D` / Ok Tuşları | Cupid'i hareket ettir |
-| Fare | 360° nişan al |
-| `Sol Tık` | Ok at / Elindeki kalbi fırlat (basılı tut: güçlü atış) / Minyon sersemlet |
-| `Sağ Tık` / `E` | Elindeki kalbi bırak / Oku geri çağır |
-| `Space` / `Shift` | Melek Atılması (Dash) |
-| `R` / `P` / `Esc` / `M` | Yenile / Duraklat / Atla / Sesi Aç-Kapat |
-
-### 2P Aşk Düellosu (`V` veya `Tab` ile ana menüden)
-| Oyuncu | Hareket & Nişan | Ok At / Fırlat | Dash | Kalbi Bırak |
-| --- | --- | --- | --- | --- |
-| **P1 — Altın Cupid** | `W A S D` + Fare | `Sol Tık` | `Space` / `Sol Shift` | `Sağ Tık` / `E` |
-| **P2 — Turkuaz Cupid** | `Ok Tuşları` + Akıllı Kilit | `Enter` / `L` | `Sağ Shift` / `K` | `Backspace` / `J` |
+| Eylem | Klavye / Fare (1P) | 2P Klavye (P2) | Gamepad |
+| --- | --- | --- | --- |
+| Hareket | `W A S D` | `Ok Tuşları` | Sol Analog |
+| Nişan | Fare | Akıllı Hedef Kilidi | Sağ Analog |
+| Ok At / Fırlat (Basılı: Güçlü) | `Sol Tık` | `Enter` / `L` | `A` / `RB` |
+| Melek Atılması (Dash) | `Space` / `LShift` | `RShift` / `K` | `X` / `LB` |
+| Kalbi Bırak | `Sağ Tık` / `E` | `Backspace` / `J` | `B` |
+| Ayarlar / Başarımlar / AI Bot | `O` / `T` / `B` | — | `Start` (Duraklat) |
 
 ## Derleme ve Çalıştırma (SFML 3)
 
@@ -42,4 +29,10 @@ brew install sfml cmake
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/sfml-heart
+```
+
+macOS `.app` paketi oluşturmak için:
+```bash
+cmake -B build-app -DCMAKE_BUILD_TYPE=Release -DBUILD_MACOS_BUNDLE=ON
+cmake --build build-app -j
 ```

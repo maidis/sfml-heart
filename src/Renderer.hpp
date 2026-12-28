@@ -2,6 +2,7 @@
 
 #include "Entities.hpp"
 #include "MathUtils.hpp"
+#include "SaveManager.hpp"
 
 #include <SFML/Graphics.hpp>
 #include <array>
@@ -16,6 +17,7 @@ struct RenderScene {
     sf::Vector2f shakeOffset{0.0f, 0.0f};
     sf::Vector2f mousePos{0.0f, 0.0f};
 
+    const SaveData* save = nullptr;
     const Cupid* cupid = nullptr;
     const Arrow* arrow = nullptr;
     const Cupid* cupid2 = nullptr;
@@ -36,13 +38,17 @@ struct RenderScene {
     const std::vector<Minion>* minions = nullptr;
     const std::vector<DarkOrb>* darkOrbs = nullptr;
     const std::vector<LoveBeam>* loveBeams = nullptr;
+    const std::vector<PowerUp>* powerUps = nullptr;
     const std::vector<DashGhost>* dashGhosts = nullptr;
     const Boss* boss = nullptr;
     const std::vector<Particle>* particles = nullptr;
     const std::vector<Shockwave>* shockwaves = nullptr;
     const std::vector<FloatingText>* floatingTexts = nullptr;
+    const std::vector<AchievementToast>* toasts = nullptr;
     const std::vector<BgStar>* stars = nullptr;
     const LevelConfig* currentLevel = nullptr;
+    const std::array<UpgradeId, 3>* upgradeChoices = nullptr;
+    int settingsSelectedRow = 0;
     std::size_t storyLineIndex = 0;
 
     int score = 0;
@@ -66,14 +72,18 @@ class Renderer {
 public:
     Renderer();
     bool loadFont();
+    void initPostProcess(unsigned int width, unsigned int height);
 
     void draw(sf::RenderWindow& window, const RenderScene& scene);
 
 private:
+    void drawWorld(sf::RenderTarget& target, sf::Vector2u logicalSize,
+                   const RenderScene& scene, const math::RealmTheme& theme);
     void buildGlowTexture();
     void drawBloom(sf::RenderTarget& target, sf::Vector2f pos, float radius, sf::Color color);
     void drawStar(sf::RenderTarget& target, sf::Vector2f center, float outerR, float innerR,
                   sf::Color fill, sf::Color outline = sf::Color::Transparent);
+    void drawHeartSymbol(sf::RenderTarget& target, int colorIndex, sf::Vector2f pos, float size);
 
     void drawBackground(sf::RenderTarget& target, sf::Vector2u winSize,
                         const RenderScene& scene, const math::RealmTheme& theme);
@@ -81,12 +91,14 @@ private:
                         const math::RealmTheme& theme, float feverRatio);
     void drawVortices(sf::RenderTarget& target, const std::vector<Vortex>& vortices, float time);
     void drawPortals(sf::RenderTarget& target, const std::vector<PortalPair>& portals, float time);
+    void drawPowerUps(sf::RenderTarget& target, const std::vector<PowerUp>& powerUps, float time);
     void drawStaticObstacles(sf::RenderTarget& target, const std::vector<StaticObstacle>& obstacles,
                              const math::RealmTheme& theme);
     void drawMovingObstacles(sf::RenderTarget& target, const std::vector<MovingObstacle>& obstacles, float time);
     void drawLasers(sf::RenderTarget& target, const std::vector<LaserGate>& lasers, float time);
     void drawBumpers(sf::RenderTarget& target, const std::vector<CloudBumper>& bumpers, float time);
-    void drawHeart(sf::RenderTarget& target, const Heart& heart, bool isSoulmateHighlight, float time);
+    void drawHeart(sf::RenderTarget& target, const Heart& heart, bool isSoulmateHighlight,
+                   bool showSymbol, float time);
     void drawMinions(sf::RenderTarget& target, const std::vector<Minion>& minions, float time);
     void drawBoss(sf::RenderTarget& target, const Boss& boss, float time);
     void drawProjectilesAndBeams(sf::RenderTarget& target, const RenderScene& scene);
@@ -104,6 +116,10 @@ private:
     void drawBossHpBar(sf::RenderTarget& target, sf::Vector2u winSize, const Boss& boss);
     void drawTitleOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
     void drawStoryIntroOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
+    void drawUpgradePickOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
+    void drawSettingsOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
+    void drawAchievementsOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
+    void drawAchievementToasts(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
     void drawLevelClearOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
     void drawGameOverOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
     void drawDuelResultOverlay(sf::RenderTarget& target, sf::Vector2u winSize, const RenderScene& scene);
@@ -141,6 +157,9 @@ private:
     bool m_fontLoaded = false;
     sf::Texture m_glowTexture;
     bool m_glowLoaded = false;
+    sf::RenderTexture m_worldTex;
+    sf::Shader m_postShader;
+    bool m_postReady = false;
 
     std::vector<sf::Vector2f> m_unitHeartPoints;
     sf::ConvexShape m_heartShape;

@@ -10,12 +10,60 @@ enum class GameState {
     Title,
     StoryIntro,
     Playing,
+    UpgradePick,
     LevelClear,
     GameOver,
     Victory,
     Paused,
+    Settings,
+    Achievements,
     DuelPlaying,
     DuelResult
+};
+
+enum class UpgradeId : int {
+    SwiftArrow = 0,   // +30% arrow & reel speed
+    MagneticTether,   // +35% hook hitbox + slight soulmate homing on launch
+    LoveNova,         // Matches emit stun/ice-shatter shockwave
+    FlashWings,       // -35% dash cooldown & +15% move speed
+    RicochetMaster,   // 2x bounce bonus & +30% Boss Love Beam damage
+    FeverHeart,       // Fever activates at x3 Combo & lasts +3s
+    ChronoCrystal,    // +10s level time & +1.5s extra per match
+    AngelShield,      // +1 Max HP & full heal
+    Count
+};
+
+struct RunUpgrades {
+    int swiftArrow = 0;
+    int magneticTether = 0;
+    int loveNova = 0;
+    int flashWings = 0;
+    int ricochetMaster = 0;
+    int feverHeart = 0;
+    int chronoCrystal = 0;
+};
+
+enum class PowerUpKind {
+    SpeedBoost,
+    Magnet,
+    RivalShock,
+    InstantFever
+};
+
+struct PowerUp {
+    sf::Vector2f pos{0.0f, 0.0f};
+    PowerUpKind kind = PowerUpKind::SpeedBoost;
+    float radius = 19.0f;
+    float age = 0.0f;
+    float lifetime = 12.0f;
+    bool alive = true;
+};
+
+struct AchievementToast {
+    std::string title;
+    std::string subtitle;
+    float age = 0.0f;
+    float lifetime = 3.8f;
 };
 
 enum class HeartState {
@@ -69,6 +117,7 @@ struct Heart {
 
     bool alive = true;
     int lastOwner = 0; // 0 = Cupid 1 (P1), 1 = Cupid 2 (P2)
+    bool portalWarped = false;
     HeartState state = HeartState::Floating;
     std::deque<sf::Vector2f> trail;
 };
@@ -82,7 +131,8 @@ struct DashGhost {
 };
 
 struct Cupid {
-    int playerIndex = 0; // 0 = P1 Gold/Rose, 1 = P2 Cyan/Silver
+    int playerIndex = 0; // 0 = P1, 1 = P2
+    int skinIndex = 0;   // 0=Gold, 1=SilverCyan, 2=SolarFlame, 3=ShadowViolet
     sf::Vector2f pos{640.0f, 400.0f};
     sf::Vector2f vel{0.0f, 0.0f};
     float radius = 22.0f;
@@ -90,10 +140,12 @@ struct Cupid {
     float wingPhase = 0.0f;
     float recoil = 0.0f;
     int heldHeartId = -1;
-    int lockTargetHeartId = -1; // Smart aim-assist visual lock for P2
+    int lockTargetHeartId = -1;
     bool charging = false;
     float chargeTime = 0.0f;
-    float stunTimer = 0.0f; // Brief stun when bonked by rival in 2P Duel!
+    float stunTimer = 0.0f;
+    float speedBoostTimer = 0.0f;
+    float magnetBoostTimer = 0.0f;
 
     // Angel Dash (Space / Shift)
     float dashTimer = 0.0f;
@@ -245,8 +297,16 @@ struct LoveBeam {
     bool alive = true;
 };
 
+enum class BossKind {
+    Malakor = 0,     // Final Boss (Ch 8, 900 HP)
+    CommanderVex,    // Ch 4 Mini-Boss (360 HP, Sniper Commander)
+    ArchmageNyx      // Ch 6 Mini-Boss (460 HP, Portal Archmage)
+};
+
 struct Boss {
     bool active = false;
+    BossKind kind = BossKind::Malakor;
+    std::string displayName;
     sf::Vector2f pos{640.0f, 220.0f};
     sf::Vector2f vel{0.0f, 0.0f};
     float radius = 50.0f;
@@ -342,4 +402,5 @@ struct LevelConfig {
     int chaserCount = 0;
     int sniperCount = 0;
     bool isBossLevel = false;
+    BossKind bossKind = BossKind::Malakor;
 };
