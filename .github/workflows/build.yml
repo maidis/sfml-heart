@@ -83,12 +83,7 @@ jobs:
       - name: Build SFML 3 static
         run: |
           git clone --depth 1 --branch 3.0.2 https://github.com/SFML/SFML.git C:/sfml-src
-          cmake -S C:/sfml-src -B C:/sfml-build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DSFML_BUILD_EXAMPLES=OFF \
-            -DSFML_BUILD_TEST_SUITE=OFF \
-            -DCMAKE_INSTALL_PREFIX=C:/sfml
+          cmake -S C:/sfml-src -B C:/sfml-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSFML_BUILD_EXAMPLES=OFF -DSFML_BUILD_TEST_SUITE=OFF -DCMAKE_INSTALL_PREFIX=C:/sfml
           cmake --build C:/sfml-build --config Release --parallel
           cmake --install C:/sfml-build --config Release
       - name: Configure & Build
