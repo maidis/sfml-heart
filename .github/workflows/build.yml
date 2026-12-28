@@ -38,6 +38,7 @@ jobs:
           cmake --build build
       - name: Package macOS release
         run: |
+          codesign --force --deep --sign - build/sfml-heart.app
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent build/sfml-heart.app dist/CupidsArrow-macOS.zip
       - uses: actions/upload-artifact@v4
@@ -117,6 +118,8 @@ jobs:
         run: |
           TAG="v3.0.${{ github.run_number }}"
           SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="### Downloads\n- **Windows:** Extract \`CupidsArrow-Windows.zip\` and run \`sfml-heart.exe\`\n- **macOS (Apple Silicon):** Extract \`CupidsArrow-macOS.zip\`. Because this build is not Apple-notarized yet, run \`xattr -cr sfml-heart.app\` once in Terminal before opening.\n- **Linux:** Extract \`CupidsArrow-Linux.tar.gz\` and run \`./sfml-heart\`"
           gh release create "$TAG" release-assets/* \
             --title "Cupid's Arrow $TAG ($SHORT_SHA)" \
+            --notes "$(printf '%b' "$NOTES")" \
             --generate-notes
