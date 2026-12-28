@@ -1,4 +1,4 @@
-name: Cross-Platform Release Build
+name: Cross-Platform Build & Release
 
 on:
   push:
@@ -7,21 +7,43 @@ on:
     branches: [ master, main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install SFML 3
-        run: brew install sfml cmake
+      - name: Install build tools
+        run: brew install cmake ninja
+      - name: Build SFML 3 static
+        run: |
+          git clone --depth 1 --branch 3.0.2 https://github.com/SFML/SFML.git /tmp/sfml
+          cmake -S /tmp/sfml -B /tmp/sfml/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DSFML_BUILD_EXAMPLES=OFF \
+            -DSFML_BUILD_TEST_SUITE=OFF \
+            -DCMAKE_INSTALL_PREFIX=/tmp/sfml-install
+          cmake --build /tmp/sfml/build
+          cmake --install /tmp/sfml/build
       - name: Configure & Build (.app bundle)
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_MACOS_BUNDLE=ON
-          cmake --build build --parallel
+          cmake -B build -G Ninja \
+            -DCMAKE_PREFIX_PATH=/tmp/sfml-install \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSFML_STATIC_LIBRARIES=ON \
+            -DBUILD_MACOS_BUNDLE=ON
+          cmake --build build
+      - name: Package macOS release
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/sfml-heart.app dist/CupidsArrow-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
           name: CupidsArrow-macOS
-          path: build/sfml-heart.app
+          path: dist/CupidsArrow-macOS.zip
 
   build-linux:
     runs-on: ubuntu-latest
@@ -30,37 +52,76 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libxrandr-dev libxcursor-dev libxi-dev libudev-dev libfreetype-dev libflac-dev libvorbis-dev libgl1-mesa-dev libegl1-mesa-dev libopenal-dev
-      - name: Build SFML 3 from source
+          sudo apt-get install -y cmake ninja-build libxrandr-dev libxcursor-dev libxi-dev libudev-dev libfreetype-dev libflac-dev libvorbis-dev libogg-dev libgl1-mesa-dev libegl1-mesa-dev libopenal-dev
+      - name: Build SFML 3 static
         run: |
           git clone --depth 1 --branch 3.0.2 https://github.com/SFML/SFML.git /tmp/sfml
-          cmake -S /tmp/sfml -B /tmp/sfml/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSFML_BUILD_EXAMPLES=OFF -DSFML_BUILD_TEST_SUITE=OFF
+          cmake -S /tmp/sfml -B /tmp/sfml/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DSFML_BUILD_EXAMPLES=OFF \
+            -DSFML_BUILD_TEST_SUITE=OFF
           cmake --build /tmp/sfml/build
           sudo cmake --install /tmp/sfml/build
       - name: Configure & Build
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSFML_STATIC_LIBRARIES=ON
           cmake --build build
+      - name: Package Linux release
+        run: |
+          mkdir -p dist
+          tar -czf dist/CupidsArrow-Linux.tar.gz -C build sfml-heart
       - uses: actions/upload-artifact@v4
         with:
           name: CupidsArrow-Linux
-          path: build/sfml-heart
+          path: dist/CupidsArrow-Linux.tar.gz
 
   build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build SFML 3 from source
+      - name: Build SFML 3 static
         run: |
           git clone --depth 1 --branch 3.0.2 https://github.com/SFML/SFML.git C:/sfml-src
-          cmake -S C:/sfml-src -B C:/sfml-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DSFML_BUILD_EXAMPLES=OFF -DSFML_BUILD_TEST_SUITE=OFF -DCMAKE_INSTALL_PREFIX=C:/sfml
+          cmake -S C:/sfml-src -B C:/sfml-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DSFML_BUILD_EXAMPLES=OFF \
+            -DSFML_BUILD_TEST_SUITE=OFF \
+            -DCMAKE_INSTALL_PREFIX=C:/sfml
           cmake --build C:/sfml-build --config Release --parallel
           cmake --install C:/sfml-build --config Release
       - name: Configure & Build
         run: |
           cmake -B build -DCMAKE_PREFIX_PATH=C:/sfml -DCMAKE_BUILD_TYPE=Release -DSFML_STATIC_LIBRARIES=ON
           cmake --build build --config Release --parallel
+      - name: Package Windows release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path build/Release/sfml-heart.exe -DestinationPath dist/CupidsArrow-Windows.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: CupidsArrow-Windows
-          path: build/Release/sfml-heart.exe
+          path: dist/CupidsArrow-Windows.zip
+
+  release:
+    needs: [build-macos, build-linux, build-windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all platform packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v3.0.${{ github.run_number }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          gh release create "$TAG" release-assets/* \
+            --title "Cupid's Arrow $TAG ($SHORT_SHA)" \
+            --generate-notes
