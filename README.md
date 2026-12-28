@@ -1,37 +1,45 @@
-# sfml-heart
+# Cupid's Arrow: Kırık Kalplerin Gölgesi (`sfml-heart`)
 
-[sfml-heart](https://github.com/maidis/sfml-heart) is SFML port of [Valentine's Day heart shape from Solarian Programmer](https://solarianprogrammer.com/2019/02/14/cpp-17-draw-valentine-day-heart-shape/).
+Orijinal `sfml-heart` parametrik kalp eğrisi (`16·sin³(t)`, `13·cos(t) - 5·cos(2t) - 2·cos(3t) - cos(4t)`) üzerine kurulu, **C++17 + SFML 3** ile yazılmış **8 bölümlük hikâyeli Cupid nişancılık/eşleştirme oyunu** ve **2 kişilik yerel düello (Aşk Düellosu)** modu.
 
-![](./sfml-hearts.png)
+## Özellikler
 
-In order to generate the above heart shapes we can use the [parametric form](http://mathworld.wolfram.com/HeartCurve.html) of the outer curve:
+- **8 Bölümlük Hikâye Modu (1P):** Ayrılık Lordu **Lord Malakor**'un parçaladığı Ebedi Aşk Kristali'ni kurtarmak için karakter portreli diyaloglar ve 8 farklı görsel diyar teması.
+- **Tekrarsız Bölüm Mekanikleri:**
+  - **Buzul Kalpler:** Önce okla veya çarparak buzunu kır, sonra çek.
+  - **Rüzgâr Girdapları (Vortex):** Kalplerin ve okların yörüngesini büker.
+  - **Lanetli Saatli Kalpler:** Süre dolmadan eşleştirip kurtarma bonusu kazan.
+  - **Işınlanma Portalları:** Kalpleri bir portaldan atıp ötekinden hızlandırarak çıkar.
+  - **Nabızlı Karanlık Lazerler & Sabit/Hareketli Engeller.**
+  - **Altın Joker Kalp:** Her renkle eşleşir.
+- **4 Minyon Tipi + 3 Fazlı Baş Kötü (Lord Malakor):** Engelleyici, Ayrılık Cini, Lazer Nişanlı Gölge Okçusu (Sniper), Hücum Muhafızı ve 8. bölümde 900 HP'li Lord Malakor savaşı (eşleşen her kalp çifti Malakor'a **Aşk Işını** gönderir!).
+- **Bağımlılık Döngüsü:** Bölüm sayacı, **3 Yıldız (`★ ★ ★`)** derecelendirmesi, kombo erime çubuğu, x4'te **Aşk Ateşi (`2x Skor & Hız`)**, `Space/Shift` ile **Melek Atılması (Dash)** ve final sonrası **Sonsuz Ustalık Modu**.
+- **2 Kişilik Yerel Düello (2P Aşk Düellosu):** 90 saniyelik halat çekme skor yarışı (+ eşitlikte Altın Kalp Uzatması), 3 farklı düello arenası, **rakibin elinden okla kalp çalma**, **fırlatılan kalple rakibi sersemletme** ve P2 için **Akıllı Hedef Kilidi**.
+- **Prosedürel Grafik & Ses:** Harici asset gerektirmeden `sf::BlendAdd` optik ışık parlamaları, 3D gölgeli kalpler, 2.5D engeller ve sentezlenmiş SFML ses efektleri.
 
+## Kontroller
+
+### 1P Hikâye Modu
+| Tuş / Fare | İşlev |
+| --- | --- |
+| `W A S D` / Ok Tuşları | Cupid'i hareket ettir |
+| Fare | 360° nişan al |
+| `Sol Tık` | Ok at / Elindeki kalbi fırlat (basılı tut: güçlü atış) / Minyon sersemlet |
+| `Sağ Tık` / `E` | Elindeki kalbi bırak / Oku geri çağır |
+| `Space` / `Shift` | Melek Atılması (Dash) |
+| `R` / `P` / `Esc` / `M` | Yenile / Duraklat / Atla / Sesi Aç-Kapat |
+
+### 2P Aşk Düellosu (`V` veya `Tab` ile ana menüden)
+| Oyuncu | Hareket & Nişan | Ok At / Fırlat | Dash | Kalbi Bırak |
+| --- | --- | --- | --- | --- |
+| **P1 — Altın Cupid** | `W A S D` + Fare | `Sol Tık` | `Space` / `Sol Shift` | `Sağ Tık` / `E` |
+| **P2 — Turkuaz Cupid** | `Ok Tuşları` + Akıllı Kilit | `Enter` / `L` | `Sağ Shift` / `K` | `Backspace` / `J` |
+
+## Derleme ve Çalıştırma (SFML 3)
+
+```bash
+brew install sfml cmake
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/sfml-heart
 ```
-x(t) = 16sin(t)^3;
-y(t) = 13cos(t) − 5cos(2t) − 2cos(3t) − cos(4t);
-```
-
-where
-
-```
-t ∈ [0, 2π]
-```
-
-Using the above equations, we can generate the x, y points of the heart curve. In order to actually draw the points, we use SFML.
-
-`auto [vx, vy] = generate_points(no_pieces);` line uses [structured bindings](https://en.cppreference.com/w/cpp/language/structured_binding) declaration that requires a C++17 compatible compiler. Basically, we use the `vx` and `vy` references as aliases instead of the more clunky `std::tuple` syntax.
-
-`generate_points` function generates the curve points. We’ll divide the `[0, 2π]` interval in equal `2π / no_pieces` pieces.
-
-Once we’ve generated the curve points, we need to flip the Y coordinates because, like most multimedia library, SFML has the Y axis pointing down. We can do this in the main function:
-
-```cpp
-// Reverse Y axis direction
-std::for_each(std::begin(vy), std::end(vy), [](double &y){ y = -y; });
-```
-
-I’ve tested the code with Qt Creator on Fedora 29. With small changes at `CMakeLists.txt` you can run it on Windows and macOS too.
-
-In this demo you have to collect all the hearts to reveal the secret message. Maybe I can turn this demo into a simple game (match the same colored hearts in sequence) later.
-
-![](sfml-hearts-idea.png)
