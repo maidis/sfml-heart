@@ -39,7 +39,7 @@ jobs:
           sudo cmake --install /tmp/sfml/build
       - name: Configure & Build
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSFML_STATIC_LIBRARIES=ON
           cmake --build build
       - uses: actions/upload-artifact@v4
         with:
@@ -58,7 +58,7 @@ jobs:
           cmake --install C:/sfml-build --config Release
       - name: Configure & Build
         run: |
-          cmake -B build -DCMAKE_PREFIX_PATH=C:/sfml -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -DCMAKE_PREFIX_PATH=C:/sfml -DCMAKE_BUILD_TYPE=Release -DSFML_STATIC_LIBRARIES=ON
           cmake --build build --config Release --parallel
       - uses: actions/upload-artifact@v4
         with:
