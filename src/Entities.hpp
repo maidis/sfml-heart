@@ -2,6 +2,7 @@
 
 #include <SFML/Graphics.hpp>
 #include <array>
+#include <cmath>
 #include <deque>
 #include <string>
 #include <vector>
